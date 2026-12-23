@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Instagram – Direktdownload
 // @namespace    local.instagram.download
-// @version      1.2.1
+// @version      1.2.2
 // @description  Reels und Videos speichern, Fotos als JPG, PNG oder ZIP herunterladen.
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
@@ -300,7 +300,33 @@
   const buttons=new WeakMap();
   const modal='[role=dialog],dialog[open],[aria-modal=true]';
   // In der Detailansicht liegen Player und Aktionsleiste oft in getrennten Spalten.
-  function overlay(root,m,active){
+  // Prüfe die ganze Klickfläche, auch bei Zählern ohne eigenen Button.
+  function freeSlot(root,icon,m){
+    if(!icon) return;
+    const mark=icon.getBoundingClientRect();
+    if(!mark.width || !mark.height) return;
+    const x=mark.left-48, y=mark.top+mark.height/2-20;
+    const media=m.el.getBoundingClientRect();
+    if(x<0 || (mark.left>=media.right && x<media.right && y<media.bottom)) return;
+    let row=icon.parentElement;
+    while(row && row!==root && row.getBoundingClientRect().left>x) row=row.parentElement;
+    if(!row || row.getBoundingClientRect().left>x) return;
+    const overlaps=r=>r.width && r.height && r.right>x && r.left<x+40 && r.bottom>y && r.top<y+40;
+    for(const node of row.querySelectorAll('svg,img,button,a,[role=button],input')){
+      if(node.contains(icon) || node.closest('.ig-direct-save')) continue;
+      if(overlaps(node.getBoundingClientRect())) return;
+    }
+    const walker=document.createTreeWalker(row,NodeFilter.SHOW_TEXT);
+    const range=document.createRange();
+    while(walker.nextNode()){
+      const node=walker.currentNode;
+      if(!node.data.trim() || node.parentElement.closest('svg,style,script,.ig-direct-save')) continue;
+      range.selectNodeContents(node);
+      if([...range.getClientRects()].some(overlaps)) return;
+    }
+    return {x,y};
+  }
+  function place(root,m,active,icon){
     if(inChat() && lastReel && !lastReel.video) codeFor(root,m.el);
     let b=buttons.get(m.el);
     if(!b || b.parentElement!==root){
@@ -311,12 +337,16 @@
       if(getComputedStyle(root).position==='static') root.style.position='relative';
       root.append(b);
     }
-    const x=m.x+12, y=Math.max(0,m.y)+12;
+    const slot=freeSlot(root,icon,m);
+    const {x,y}=slot || {x:m.x+12,y:Math.max(0,m.y)+12};
+    b.style.background=slot?'transparent':'#111c';
+    b.style.color=slot?getComputedStyle(icon).color:'white';
     const box=b.getBoundingClientRect();
     b.style.left=parseFloat(b.style.left)+x-box.left+'px';
     b.style.top=parseFloat(b.style.top)+y-box.top+'px';
     // Nur bei verdeckter Klickfläche in die oberste Browserebene wechseln.
-    if(!b.popover && b.showPopover && !b.contains(document.elementFromPoint(x+20,y+20))){
+    if(!b.popover && b.showPopover && (inChat() || root.matches(modal) || post.test(location.pathname)) &&
+       x+20<innerWidth && y+20>0 && y+20<innerHeight && !b.contains(document.elementFromPoint(x+20,y+20))){
       b.popover='manual';
       b.style.position='fixed';
       b.style.left=x+'px';
@@ -344,20 +374,13 @@
         if(top) break;
       }
     }
-    if(top){
-      const m=current(top);
-      if(m && (m.video || !inChat())){
-        overlay(top,m,active);
-        covered.add(m.el);
-      }
-    }
     for(const icon of document.querySelectorAll('svg[aria-label],svg:has(title)')){
       const label=icon.getAttribute('aria-label') || icon.querySelector('title')?.textContent || '';
       if(!/^(save|unsave|remove from saved|speichern|gespeichert|nicht mehr speichern|aus gespeicherten .*entfernen|speicherung aufheben|entfernen)$/i.test(label.trim())) continue;
       if(!icon.getClientRects().length || icon.closest('nav,header')) continue;
       const control=icon.closest('button,[role=button],a') || icon.parentElement;
       if(top && !top.contains(icon)) continue;
-      let root=control.closest('article') || control.parentElement;
+      let root=top || control.closest('article') || control.parentElement;
       const limit=top || control.closest('main,[role=main]') || document.body;
       if(!limit.contains(root)) root=limit;
       let media;
@@ -368,36 +391,16 @@
       }
       if(!media || covered.has(media.el)) continue;
       covered.add(media.el);
-      const rect=media.el.getBoundingClientRect();
-      const markRect=icon.getBoundingClientRect();
-      if(top || inChat() || (markRect.top<rect.bottom && (markRect.left>=rect.right || markRect.right<=rect.left))){
-        if(!inChat() || media.video) overlay(root,media,active);
-        continue;
-      }
-      // Das Lesezeichen selbst bestimmt die Position, unabhängig vom Layout.
-      let b=buttons.get(icon);
-      if(!b || b.parentElement!==root){
-        b=makeButton(root,icon);
-        buttons.set(icon,b);
-        if(getComputedStyle(root).position==='static') root.style.position='relative';
-        root.append(b);
-      }
-      const mark=icon.getBoundingClientRect();
-      const box=b.getBoundingClientRect();
-      const gap=mark.width+16;
-      const direction=mark.left-gap-8 < root.getBoundingClientRect().left ? 1 : -1;
-      const dx=mark.left+mark.width/2+direction*gap-box.left-box.width/2;
-      const dy=mark.top+mark.height/2-box.top-box.height/2;
-      if(Math.abs(dx)>.1) b.style.left=(parseFloat(b.style.left)+dx)+'px';
-      if(Math.abs(dy)>.1) b.style.top=(parseFloat(b.style.top)+dy)+'px';
-      const color=getComputedStyle(icon).color;
-      if(b.style.color!==color) b.style.color=color;
-      active.add(b);
+      if(!inChat() || media.video) place(root,media,active,icon);
+    }
+    if(top && !covered.size){
+      const m=current(top);
+      if(m && (m.video || !inChat())) place(top,m,active);
     }
     if(!top && post.test(location.pathname)){
       const main=document.querySelector('main,[role=main]');
       const m=main && !covered.size && current(main);
-      if(m?.video && !covered.has(m.el) && main.querySelectorAll('video').length===1) overlay(main,m,active);
+      if(m?.video && !covered.has(m.el) && main.querySelectorAll('video').length===1) place(main,m,active);
     }
     for(const b of document.querySelectorAll('.ig-direct-save')) if(!active.has(b)) b.remove();
   }
