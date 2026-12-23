@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Instagram – Direktdownload
 // @namespace    local.instagram.download
-// @version      1.2.0
+// @version      1.2.1
 // @description  Reels und Videos speichern, Fotos als JPG, PNG oder ZIP herunterladen.
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
@@ -17,16 +17,16 @@
   const post = /\/(?:p|reels?|tv)\/([\w-]+)/;
   function current(root) {
     const bounds=root.getBoundingClientRect();
-    const dialog=root.closest('[role=dialog],dialog');
+    const dialog=root.closest('[role=dialog],dialog,[aria-modal=true]');
     let best, score = 0;
     for (const el of root.querySelectorAll('video,img')) {
       const video = el.tagName === 'VIDEO';
       const article = el.closest('article');
       if (!video && !article && !dialog && !post.test(location.pathname)) continue;
-      if (el.closest('header,nav,aside,[aria-hidden=true]')) continue;
+      if (el.closest('header,nav,[aria-hidden=true]') || (!video && el.closest('aside'))) continue;
       const r = el.getBoundingClientRect();
-      let x = Math.max(0,r.left), y = Math.max(bounds.top,r.top);
-      let right = Math.min(innerWidth,r.right), bottom = Math.min(bounds.bottom,r.bottom);
+      let x = Math.max(0,r.left), y = Math.max(bounds.height?bounds.top:0,r.top);
+      let right = Math.min(innerWidth,r.right), bottom = Math.min(bounds.height?bounds.bottom:innerHeight,r.bottom);
       if (right-x < 140 || bottom-y < 110) continue;
       for(let p=el;p;p=p.parentElement) {
         const s = getComputedStyle(p);
@@ -72,6 +72,9 @@
   function codeFor(root,el){
     const direct=shortcode(el.closest('a[href]')?.href || 'about:blank');
     if(direct) return direct;
+    const page=shortcode(location.href);
+    if(page && !inChat() && (root.matches('main,[role=main],[role=dialog],dialog,[aria-modal=true]') ||
+       document.querySelectorAll('article').length<=1)) return page;
     const time=root.querySelector('time')?.closest('a[href]');
     if(time && shortcode(time.href)) return shortcode(time.href);
     if(inChat()) root=el.closest('[role=dialog],dialog,[aria-modal=true]') || root;
@@ -271,6 +274,9 @@
     }
     const reset=()=>show('Download · Umschalt + Klick für Foto-ZIP','M12 2v14m-6-6 6 6 6-6M2 16v5h20v-5');
     reset();
+    for(const event of ['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend']){
+      b.addEventListener(event,e=>e.stopPropagation());
+    }
     b.onclick=async e=>{
       e.stopPropagation();
       e.preventDefault();
@@ -292,27 +298,81 @@
     return b;
   }
   const buttons=new WeakMap();
+  const modal='[role=dialog],dialog[open],[aria-modal=true]';
+  // In der Detailansicht liegen Player und Aktionsleiste oft in getrennten Spalten.
+  function overlay(root,m,active){
+    if(inChat() && lastReel && !lastReel.video) codeFor(root,m.el);
+    let b=buttons.get(m.el);
+    if(!b || b.parentElement!==root){
+      b=makeButton(root,null);
+      buttons.set(m.el,b);
+      Object.assign(b.style,{background:'#111c',color:'white',borderRadius:'50%',
+        zIndex:'2147483647',pointerEvents:'auto',margin:'0',inset:'auto',left:'0px',top:'0px'});
+      if(getComputedStyle(root).position==='static') root.style.position='relative';
+      root.append(b);
+    }
+    const x=m.x+12, y=Math.max(0,m.y)+12;
+    const box=b.getBoundingClientRect();
+    b.style.left=parseFloat(b.style.left)+x-box.left+'px';
+    b.style.top=parseFloat(b.style.top)+y-box.top+'px';
+    // Nur bei verdeckter Klickfläche in die oberste Browserebene wechseln.
+    if(!b.popover && b.showPopover && !b.contains(document.elementFromPoint(x+20,y+20))){
+      b.popover='manual';
+      b.style.position='fixed';
+      b.style.left=x+'px';
+      b.style.top=y+'px';
+      b.showPopover();
+    }
+    active.add(b);
+  }
   window.addEventListener('resize',refresh);
   function refresh(){
     const active=new Set(),covered=new Set();
+    const dialogs=[...document.querySelectorAll(modal)].filter(d=>d.getClientRects().length && !d.closest('[aria-hidden=true]'));
+    let top=dialogs.at(-1);
+    // Manche Chat-Player sind bildschirmfüllende Ebenen ohne Dialogrolle.
+    if(!top && inChat()){
+      for(const video of document.querySelectorAll('video')){
+        const r=video.getBoundingClientRect();
+        if(r.height<innerHeight*0.5 || r.bottom<=0 || r.top>=innerHeight) continue;
+        for(let node=video.parentElement;node && node!==document.body;node=node.parentElement){
+          if(getComputedStyle(node).position==='fixed' && node.querySelectorAll('video').length===1){
+            top=node;
+            break;
+          }
+        }
+        if(top) break;
+      }
+    }
+    if(top){
+      const m=current(top);
+      if(m && (m.video || !inChat())){
+        overlay(top,m,active);
+        covered.add(m.el);
+      }
+    }
     for(const icon of document.querySelectorAll('svg[aria-label],svg:has(title)')){
       const label=icon.getAttribute('aria-label') || icon.querySelector('title')?.textContent || '';
       if(!/^(save|unsave|remove from saved|speichern|gespeichert|nicht mehr speichern|aus gespeicherten .*entfernen|speicherung aufheben|entfernen)$/i.test(label.trim())) continue;
       if(!icon.getClientRects().length || icon.closest('nav,header')) continue;
       const control=icon.closest('button,[role=button],a') || icon.parentElement;
-      let root=control.closest('article');
-      if(!root){
-        root=control.parentElement;
-        while(root && !root.querySelector('video') && ![...root.querySelectorAll('img')].some(img=>img.clientWidth>=140) && !root.matches('[role=dialog],main,body')) root=root.parentElement;
-        if(!root || root===document.body || !root.querySelector('video,img')) continue;
+      if(top && !top.contains(icon)) continue;
+      let root=control.closest('article') || control.parentElement;
+      const limit=top || control.closest('main,[role=main]') || document.body;
+      if(!limit.contains(root)) root=limit;
+      let media;
+      while(root && root!==document.body){
+        media=current(root);
+        if(media || root===limit || (!inChat() && !post.test(location.pathname) && !top && root.matches('article'))) break;
+        root=root.parentElement;
       }
-      if(inChat()){
-        const dialog=icon.closest('[role=dialog],dialog');
-        if(dialog && !root.querySelector('video') && dialog.querySelector('video')) root=dialog;
-        const media=current(root);
-        if(!media?.video) continue;
-        covered.add(media.el);
-        if(lastReel && !lastReel.video) codeFor(root,media.el);
+      if(!media || covered.has(media.el)) continue;
+      covered.add(media.el);
+      const rect=media.el.getBoundingClientRect();
+      const markRect=icon.getBoundingClientRect();
+      if(top || inChat() || (markRect.top<rect.bottom && (markRect.left>=rect.right || markRect.right<=rect.left))){
+        if(!inChat() || media.video) overlay(root,media,active);
+        continue;
       }
       // Das Lesezeichen selbst bestimmt die Position, unabhängig vom Layout.
       let b=buttons.get(icon);
@@ -334,31 +394,19 @@
       if(b.style.color!==color) b.style.color=color;
       active.add(b);
     }
-    // Geöffnete DM-Reels ohne Aktionsleiste. Keine Vorschauen im Chat markieren.
-    if(inChat()){
-      for(const dialog of document.querySelectorAll('[role=dialog],dialog[open],[aria-modal=true]')){
-        const m=current(dialog);
-        if(!m?.video || covered.has(m.el)) continue;
-        const r=m.el.getBoundingClientRect();
-        if(r.bottom<0 || r.top>innerHeight) continue;
-        covered.add(m.el);
-        if(lastReel && !lastReel.video) codeFor(dialog,m.el);
-        let b=buttons.get(m.el);
-        if(!b || b.parentElement!==dialog){
-          b=makeButton(dialog,null);
-          buttons.set(m.el,b);
-          Object.assign(b.style,{background:'#111a',color:'white',borderRadius:'50%',zIndex:'100'});
-          if(getComputedStyle(dialog).position==='static') dialog.style.position='relative';
-          dialog.append(b);
-        }
-        const box=b.getBoundingClientRect();
-        b.style.left=parseFloat(b.style.left)+r.left+12-box.left+'px';
-        b.style.top=parseFloat(b.style.top)+r.top+12-box.top+'px';
-        active.add(b);
-      }
+    if(!top && post.test(location.pathname)){
+      const main=document.querySelector('main,[role=main]');
+      const m=main && !covered.size && current(main);
+      if(m?.video && !covered.has(m.el) && main.querySelectorAll('video').length===1) overlay(main,m,active);
     }
     for(const b of document.querySelectorAll('.ig-direct-save')) if(!active.has(b)) b.remove();
   }
   refresh();
+  let frame;
+  document.addEventListener('scroll',()=>{
+    if(!frame && document.querySelector('.ig-direct-save[popover]')){
+      frame=requestAnimationFrame(()=>{frame=0;refresh();});
+    }
+  },true);
   setInterval(refresh,600);
 })();

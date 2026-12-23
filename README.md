@@ -4,7 +4,7 @@
 <h1 align="center">Instagram Direktdownload</h1>
 <p align="center"><strong>Reels direkt speichern, Fotos als JPG, PNG oder ZIP herunterladen.</strong></p>
 <p align="center">
-  <a href="Instagram-Download.user.js"><img src="https://img.shields.io/badge/Version-1.2.0-8054df" alt="Version 1.2.0"></a>
+  <a href="Instagram-Download.user.js"><img src="https://img.shields.io/badge/Version-1.2.1-8054df" alt="Version 1.2.1"></a>
   <a href="https://www.tampermonkey.net/"><img src="https://img.shields.io/badge/Tampermonkey-24292f" alt="Tampermonkey"></a>
   <img src="https://img.shields.io/badge/Instagram-DE%20%7C%20EN-d62976" alt="Instagram auf Deutsch oder Englisch">
 </p>
@@ -14,11 +14,11 @@
 
 ## So funktioniert’s
 
-Das Userscript ergänzt die Instagram-Leiste im Desktop-Browser um einen Download-Pfeil. Du findest ihn direkt links neben dem Lesezeichen. Das Lesezeichen selbst funktioniert wie gewohnt.
+Das Userscript ergänzt die Instagram-Leiste im Desktop-Browser um einen Download-Pfeil. Im Feed findest du ihn direkt links neben dem Lesezeichen. In der geteilten Ansicht mit Kommentaren rechts sitzt er oben links auf dem Medium. Das Lesezeichen selbst funktioniert wie gewohnt.
 
 ![Illustration der Aktionsleiste mit hervorgehobenem Download-Pfeil](assets/preview.svg)
 
-- **Reels und Videos** speicherst du per Klick auf den Pfeil. In Direktnachrichten öffnest du zuerst das geteilte Reel. Fehlt im Dialog das Lesezeichen, erscheint der Pfeil oben links im Video. Falls Instagram den Beitrag nicht eindeutig zuordnet, kannst du den kopierten Reel-Link einfügen.
+- **Reels und Videos** speicherst du per Klick auf den Pfeil. In Direktnachrichten öffnest du zuerst das geteilte Reel. Der Pfeil erscheint oben links im geöffneten Video. Falls Instagram den Beitrag nicht eindeutig zuordnet, kannst du den kopierten Reel-Link einfügen.
 - **Einzelne Bilder** speicherst du über „Dieses Foto“ als JPG oder PNG. Eine Umwandlung in PNG erhöht die Auflösung nicht.
 - **Karussells** lassen sich über „Alle Fotos“ als ZIP mit nummerierten JPG- oder PNG-Dateien speichern. Videos bleiben außen vor. Ist gerade ein Video zu sehen, öffnet **Umschalt + Klick** auf den Pfeil die ZIP-Auswahl. Dafür muss Instagram die Beitragsdaten bereitstellen.
 - **Bildumwandlung und ZIP-Erstellung** laufen lokal im Browser. Große PNG-Archive können viel Speicher belegen.
