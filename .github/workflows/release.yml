@@ -1,0 +1,92 @@
+name: Publish Userscript Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Instagram-Download.user.js
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: userscript-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate script and read version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check Instagram-Download.user.js
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          script = Path("Instagram-Download.user.js").read_text(encoding="utf-8")
+          header = re.search(r"// ==UserScript==(.*?)// ==/UserScript==", script, re.S)
+          if header is None:
+              raise SystemExit("Userscript metadata is missing.")
+          versions = re.findall(r"^//\s*@version\s+([0-9]+\.[0-9]+\.[0-9]+)\s*$", header.group(1), re.M)
+          if len(versions) != 1:
+              raise SystemExit("Expected one stable x.y.z userscript version.")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"version={versions[0]}\n")
+          PY
+
+      - name: Publish version with installable asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; leaving it unchanged."
+            exit 0
+          fi
+          cat > release-notes.md <<'NOTES'
+          ## Instagram Direktdownload
+
+          Userscript für Instagram im Desktop-Browser.
+
+          - Sichtbare Fotos, Videos und Reels direkt aus dem Beitrag speichern.
+          - Bei Karussells das gewünschte Foto oder Video auswählen.
+          - Download-Pfeil direkt links neben dem Lesezeichen.
+          - Kurze Bestätigung, wenn der Browser den Download startet.
+          - Deutsche und englische Instagram-Beschriftungen.
+          - Direkter Medienabruf von Instagram und Meta-Medienservern ohne zusätzlichen Download-Dienst.
+
+          ## Installation
+
+          1. [Tampermonkey installieren](https://www.tampermonkey.net/).
+          2. [Userscript installieren](https://raw.githubusercontent.com/DieserCoookie/Instagram-Download/main/Instagram-Download.user.js) und in Tampermonkey bestätigen.
+          3. Instagram neu laden und einen Beitrag öffnen.
+
+          Alternativ die Datei `Instagram-Download.user.js` aus den Release-Assets in Tampermonkey importieren.
+
+          Bei einzelnen Videos verwendet das Skript die bestehende Instagram-Anmeldung. Änderungen an Instagram können die Funktion beeinträchtigen.
+
+          Unabhängiges Projekt ohne Verbindung zu Instagram oder Meta.
+          NOTES
+          gh release create "$tag" Instagram-Download.user.js \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Instagram Direktdownload $VERSION" \
+            --notes-file release-notes.md \
+            --generate-notes \
+            --latest
