@@ -2,9 +2,9 @@
   <img src="assets/logo.svg" width="128" alt="Instagram Direktdownload">
 </p>
 <h1 align="center">Instagram Direktdownload</h1>
-<p align="center"><strong>Ein Klick neben dem Lesezeichen speichert dein Foto oder Reel.</strong></p>
+<p align="center"><strong>Reels direkt speichern, Fotos als JPG, PNG oder ZIP herunterladen.</strong></p>
 <p align="center">
-  <a href="Instagram-Download.user.js"><img src="https://img.shields.io/badge/Version-1.1.1-8054df" alt="Version 1.1.1"></a>
+  <a href="Instagram-Download.user.js"><img src="https://img.shields.io/badge/Version-1.2.0-8054df" alt="Version 1.2.0"></a>
   <a href="https://www.tampermonkey.net/"><img src="https://img.shields.io/badge/Tampermonkey-24292f" alt="Tampermonkey"></a>
   <img src="https://img.shields.io/badge/Instagram-DE%20%7C%20EN-d62976" alt="Instagram auf Deutsch oder Englisch">
 </p>
@@ -18,8 +18,10 @@ Das Userscript ergänzt die Instagram-Leiste im Desktop-Browser um einen Downloa
 
 ![Illustration der Aktionsleiste mit hervorgehobenem Download-Pfeil](assets/preview.svg)
 
-- **Fotos und Reels** kannst du direkt aus dem Beitrag herunterladen.
-- **Bei Karussells** blätterst du zum gewünschten Foto oder Video und klickst auf den Pfeil.
+- **Reels und Videos** speicherst du per Klick auf den Pfeil. In Direktnachrichten öffnest du zuerst das geteilte Reel. Fehlt im Dialog das Lesezeichen, erscheint der Pfeil oben links im Video. Falls Instagram den Beitrag nicht eindeutig zuordnet, kannst du den kopierten Reel-Link einfügen.
+- **Einzelne Bilder** speicherst du über „Dieses Foto“ als JPG oder PNG. Eine Umwandlung in PNG erhöht die Auflösung nicht.
+- **Karussells** lassen sich über „Alle Fotos“ als ZIP mit nummerierten JPG- oder PNG-Dateien speichern. Videos bleiben außen vor. Ist gerade ein Video zu sehen, öffnet **Umschalt + Klick** auf den Pfeil die ZIP-Auswahl. Dafür muss Instagram die Beitragsdaten bereitstellen.
+- **Bildumwandlung und ZIP-Erstellung** laufen lokal im Browser. Große PNG-Archive können viel Speicher belegen.
 - **Ein Häkchen** zeigt kurz an, dass der Browser den Download gestartet hat.
 
 ## Installation
@@ -47,7 +49,7 @@ Prüfe, ob das Skript für Instagram aktiviert ist. Die Erkennung des Lesezeiche
 <details>
 <summary><strong>Welche Berechtigungen braucht das Skript?</strong></summary>
 
-Mit <code>GM_xmlhttpRequest</code> lädt das Skript Dateien direkt von Instagram und den Meta-Medienservern unter <code>cdninstagram.com</code> und <code>fbcdn.net</code>. Bei einigen Videos fragt es mit deiner bestehenden Instagram-Sitzung die Medieninformationen ab. Es nutzt keinen externen Download-Dienst.
+Mit <code>GM_xmlhttpRequest</code> lädt das Skript Dateien direkt von Instagram und den Meta-Medienservern unter <code>cdninstagram.com</code> und <code>fbcdn.net</code>. Für ZIP-Archive und bei einigen Videos fragt es mit deiner bestehenden Instagram-Sitzung die Medieninformationen ab. Es nutzt keinen externen Download-Dienst.
 
 </details>
 

@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Instagram – Direktdownload
 // @namespace    local.instagram.download
-// @version      1.1.1
-// @description  Das sichtbare Reel, Video oder Foto speichern.
+// @version      1.2.0
+// @description  Reels und Videos speichern, Fotos als JPG, PNG oder ZIP herunterladen.
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
 // @grant        GM_xmlhttpRequest
@@ -54,34 +54,50 @@
       return u.protocol==='https:' && /(^|\.)(cdninstagram\.com|fbcdn\.net|instagram\.com)$/.test(u.hostname);
     } catch {return false;}
   }
-  async function resolve(m){
-    const {el,article,video}=m;
-    const direct=el.currentSrc || el.src;
-    const link=article?.querySelector('time')?.closest('a')?.pathname;
-    const code=link?.match(post)?.[1] || article?.querySelector('a[href*="/p/"],a[href*="/reel/"]')?.pathname.match(post)?.[1]
-      || (!article || article.closest('[role=dialog]') || document.querySelectorAll('article').length===1 ? location.pathname.match(post)?.[1] : null);
-    const urls=[];
-    // Bei MediaSource verweist blob: nur auf den lokalen Player.
-    if(video && code && !valid(direct)){
-      const row=el.closest('li');
-      const index=row ? [...row.parentElement.children].indexOf(row) : -1;
-      const poster=el.poster;
-      const response=await fetch('/api/v1/media/'+mediaId(code)+'/info/',{
-        headers:{'X-IG-App-ID':'936619743392459'},signal:AbortSignal.timeout(12000)
-      });
-      if(!response.ok) throw Error('Instagram verweigert den Abruf ('+response.status+').');
-      const item=(await response.json()).items?.[0];
-      const slides=item?.carousel_media;
-      const target=slides ? slides.find(s=>s.image_versions2?.candidates?.some(c=>poster && c.url.split('?')[0]===poster.split('?')[0]))
-        || (row && row.parentElement.children.length===slides.length ? slides[index] : null) : item;
-      for(const v of (target?.video_versions || []).sort((a,b)=>b.width-a.width)) urls.push(v.url);
-    }
-    urls.push(direct);
-    const url=urls.find(valid);
-    if(!url) throw Error('Keine direkte Datei gefunden. Öffne den Beitrag einzeln und versuche es erneut.');
-    return {url,name:'Instagram_'+(code||'Medium')+'_'+Date.now()};
+  const inChat=()=>location.pathname.startsWith('/direct/');
+  function shortcode(value){
+    try{
+      const url=new URL(value,location.href);
+      if(!/^(www\.)?instagram\.com$/.test(url.hostname)) return;
+      return url.pathname.match(post)?.[1];
+    }catch{}
   }
-  function download({url,name},video){
+  let lastReel;
+  document.addEventListener('click',event=>{
+    if(!inChat() || event.target.closest('[role=dialog],dialog,[aria-modal=true],.ig-direct-save')) return;
+    const link=event.target.closest('a[href]');
+    const code=link && shortcode(link.href);
+    lastReel=code?{code,thread:location.pathname,at:Date.now()}:null;
+  },true);
+  function codeFor(root,el){
+    const direct=shortcode(el.closest('a[href]')?.href || 'about:blank');
+    if(direct) return direct;
+    const time=root.querySelector('time')?.closest('a[href]');
+    if(time && shortcode(time.href)) return shortcode(time.href);
+    if(inChat()) root=el.closest('[role=dialog],dialog,[aria-modal=true]') || root;
+    const codes=new Set([...root.querySelectorAll('a[href]')].map(a=>shortcode(a.href)).filter(Boolean));
+    if(codes.size===1) return [...codes][0];
+    if(!codes.size && inChat() && lastReel?.thread===location.pathname &&
+       (lastReel.video || Date.now()-lastReel.at<8000) && el.closest('[role=dialog],dialog,[aria-modal=true]')){
+      if(!lastReel.video){lastReel.video=el;lastReel.src=el.currentSrc||el.src;}
+      if(lastReel.video===el && lastReel.src===(el.currentSrc||el.src)) return lastReel.code;
+    }
+    if(!codes.size && (!el.closest('article') || root.closest('[role=dialog],dialog') ||
+       document.querySelectorAll('article').length===1)) return shortcode(location.href);
+  }
+  async function info(code){
+    const response=await fetch('/api/v1/media/'+mediaId(code)+'/info/',{
+      headers:{'X-IG-App-ID':'936619743392459'},signal:AbortSignal.timeout(12000)
+    });
+    if(!response.ok) throw Error('Instagram verweigert den Abruf ('+response.status+'). Öffne den Beitrag einzeln.');
+    const item=(await response.json()).items?.[0];
+    if(!item) throw Error('Keine Beitragsdaten erhalten. Prüfe deine Instagram-Anmeldung.');
+    return item;
+  }
+  const images=item=>item?.image_versions2?.candidates || [];
+  const best=list=>[...(list||[])].sort((a,b)=>b.width-a.width).find(v=>valid(v.url))?.url;
+  function load(url,video=false){
+    if(!valid(url)) throw Error('Keine passende Mediendatei gefunden. Öffne den Beitrag einzeln.');
     return new Promise((resolve,reject)=>{
       const fail=()=>reject(Error('Download fehlgeschlagen. Prüfe die Tampermonkey-Berechtigungen oder lade Instagram neu.'));
       GM_xmlhttpRequest({method:'GET',url,anonymous:true,responseType:'blob',timeout:120000,
@@ -89,16 +105,139 @@
         onload:r=>{
           const file=r.response;
           if(r.status!==200 || !file?.size || !file.type.startsWith(video?'video/':'image/')) return fail();
-          const a=document.createElement('a');
-          a.href=URL.createObjectURL(file);
-          a.download=name+'.'+(file.type.split('/')[1].split(';')[0].replace(/^jpeg$/,'jpg'));
-          document.body.append(a);
-          a.click();
-          a.remove();
-          setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-          resolve();
+          resolve(file);
         }});
     });
+  }
+  function save(file,name){
+    const a=document.createElement('a');
+    const url=URL.createObjectURL(file);
+    a.href=url;
+    a.download=name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }
+  async function photo(url,format){
+    const file=await load(url);
+    const type=format==='jpg'?'image/jpeg':'image/png';
+    if(file.type===type) return file;
+    const im=await createImageBitmap(file);
+    const canvas=document.createElement('canvas');
+    canvas.width=im.width;
+    canvas.height=im.height;
+    const ctx=canvas.getContext('2d');
+    if(format==='jpg'){
+      ctx.fillStyle='white';
+      ctx.fillRect(0,0,im.width,im.height);
+    }
+    ctx.drawImage(im,0,0);
+    im.close();
+    return new Promise((resolve,reject)=>canvas.toBlob(blob=>{
+      if(blob?.type===type) resolve(blob);
+      else reject(Error('Bild konnte nicht umgewandelt werden.'));
+    },type,0.96));
+  }
+  // ZIP ohne erneute Kompression der bereits komprimierten Bilder (PKZIP STORE).
+  async function archive(items,format,progress){
+    const table=Uint32Array.from({length:256},(_,n)=>{
+      for(let i=0;i<8;i++) n=(n>>>1)^((n&1)?0xedb88320:0);
+      return n;
+    });
+    const chunks=[],directory=[];
+    let offset=0,dirSize=0;
+    for(const [i,item] of items.entries()){
+      progress(i+1,items.length);
+      const file=await photo(best(images(item)),format);
+      if(offset+file.size>0x7fffffff) throw Error('Das ZIP ist zu groß. Bitte Bilder einzeln speichern.');
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      let crc=-1;
+      for(let k=0;k<bytes.length;k++) crc=(crc>>>8)^table[(crc^bytes[k])&255];
+      const name=new TextEncoder().encode(String(i+1).padStart(2,'0')+'.'+format);
+      const local=new DataView(new ArrayBuffer(30));
+      local.setUint32(0,0x04034b50,true);
+      local.setUint16(4,20,true);
+      local.setUint16(12,33,true);
+      local.setUint32(14,~crc,true);
+      local.setUint32(18,file.size,true);
+      local.setUint32(22,file.size,true);
+      local.setUint16(26,name.length,true);
+      const entry=new DataView(new ArrayBuffer(46));
+      entry.setUint32(0,0x02014b50,true);
+      entry.setUint16(4,20,true);
+      new Uint8Array(entry.buffer,6,26).set(new Uint8Array(local.buffer,4));
+      entry.setUint32(42,offset,true);
+      chunks.push(local,name,file);
+      directory.push(entry,name);
+      offset+=30+name.length+file.size;
+      dirSize+=46+name.length;
+    }
+    const end=new DataView(new ArrayBuffer(22));
+    end.setUint32(0,0x06054b50,true);
+    end.setUint16(8,items.length,true);
+    end.setUint16(10,items.length,true);
+    end.setUint32(12,dirSize,true);
+    end.setUint32(16,offset,true);
+    return new Blob([...chunks,...directory,end],{type:'application/zip'});
+  }
+  function choose(video){
+    return new Promise(resolve=>{
+      const dialog=document.createElement('dialog');
+      dialog.style.cssText='padding:18px;border:0;border-radius:16px;background:#22242a;color:white;font:600 16px system-ui;text-align:center';
+      dialog.textContent='Instagram · Download';
+      const options=video?[]:[['jpg','Dieses Foto · JPG'],['png','Dieses Foto · PNG']];
+      options.push(['zip-jpg','Alle Fotos · ZIP (JPG)'],['zip-png','Alle Fotos · ZIP (PNG)'],['','Abbrechen']);
+      for(const [value,title] of options){
+        const button=document.createElement('button');
+        button.type='button';
+        button.style.cssText='display:block;width:100%;margin-top:10px;padding:12px;border:0;border-radius:9px;color:white;background:#414550;cursor:pointer;font:500 15px system-ui';
+        button.textContent=title;
+        button.onclick=()=>dialog.close(value);
+        dialog.append(button);
+      }
+      dialog.onclose=()=>{dialog.remove();resolve(dialog.returnValue);};
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+  }
+  async function run(root,m,all,progress){
+    const {el,video}=m;
+    const direct=el.currentSrc || el.src;
+    const row=el.closest('li');
+    const count=row?.parentElement.children.length;
+    const index=row?[...row.parentElement.children].indexOf(row):-1;
+    const poster=el.poster;
+    let code=codeFor(root,el);
+    const mode=all||!video?await choose(video):'video';
+    if(!mode) return false;
+    const zip=mode.startsWith('zip');
+    if(!code && (zip || (video && !valid(direct)))){
+      const answer=prompt('Instagram zeigt keinen eindeutigen Beitragslink. Füge hier den kopierten Instagram-Link zum Reel oder Beitrag ein.');
+      if(!answer?.trim()) return false;
+      code=shortcode(answer.trim());
+      if(!code) throw Error('Bitte einen Instagram-Link mit /reel/ oder /p/ verwenden.');
+    }
+    const name='Instagram_'+(code||'Medium')+'_'+Date.now();
+    if(zip){
+      const item=await info(code);
+      const photos=item.carousel_media?.filter(s=>s.media_type!==2 && !s.video_versions?.length);
+      if(!photos?.length) throw Error('Kein Karussell mit Fotos gefunden. Einzelbilder kannst du als JPG oder PNG speichern.');
+      if(item.carousel_media_count>item.carousel_media.length) throw Error('Instagram hat nicht alle Bilder geliefert. Versuche es im einzelnen Beitrag.');
+      save(await archive(photos,mode.slice(4),progress),name+'.zip');
+    }else if(video){
+      let url=direct;
+      if(!valid(url)){
+        const item=await info(code);
+        const slides=item.carousel_media;
+        const target=slides ? slides.find(s=>images(s).some(c=>poster && c.url.split('?')[0]===poster.split('?')[0]))
+          || (count===slides.length ? slides[index] : null) : item;
+        url=best(target?.video_versions);
+      }
+      const file=await load(url,true);
+      save(file,name+'.'+file.type.split('/')[1].split(';')[0]);
+    }else save(await photo(direct,mode),name+'.'+mode);
+    return true;
   }
   const style=document.createElement('style');
   style.textContent=`
@@ -116,7 +255,7 @@
     b.type='button';
     b.className='ig-direct-save';
     Object.assign(b.style,{position:'absolute',left:'0px',top:'0px',zIndex:'2'});
-    const size=icon.clientWidth || 24;
+    const size=icon?.clientWidth || 24;
     const ns='http://www.w3.org/2000/svg';
     const svg=document.createElementNS(ns,'svg');
     for(const [key,value] of Object.entries({width:size,height:size,viewBox:'0 0 24 24',
@@ -130,7 +269,7 @@
       b.setAttribute('aria-label',title);
       path.setAttribute('d',d);
     }
-    const reset=()=>show('Download','M12 2v14m-6-6 6 6 6-6M2 16v5h20v-5');
+    const reset=()=>show('Download · Umschalt + Klick für Foto-ZIP','M12 2v14m-6-6 6 6 6-6M2 16v5h20v-5');
     reset();
     b.onclick=async e=>{
       e.stopPropagation();
@@ -141,7 +280,8 @@
       b.disabled=true;
       show('Lädt …','M5 12h1m5 0h1m5 0h1');
       try{
-        await download(await resolve(m),m.video);
+        const done=await run(root,m,e.shiftKey,(i,n)=>show('Foto '+i+' von '+n,'M5 12h1m5 0h1m5 0h1'));
+        if(!done) return;
         show('Heruntergeladen','M3 12l6 6L21 5');
       }catch(err){
         alert(err instanceof SyntaxError ? 'Bitte Anmeldung bei Instagram prüfen.' : err.message);
@@ -154,7 +294,7 @@
   const buttons=new WeakMap();
   window.addEventListener('resize',refresh);
   function refresh(){
-    const active=new Set();
+    const active=new Set(),covered=new Set();
     for(const icon of document.querySelectorAll('svg[aria-label],svg:has(title)')){
       const label=icon.getAttribute('aria-label') || icon.querySelector('title')?.textContent || '';
       if(!/^(save|unsave|remove from saved|speichern|gespeichert|nicht mehr speichern|aus gespeicherten .*entfernen|speicherung aufheben|entfernen)$/i.test(label.trim())) continue;
@@ -165,6 +305,14 @@
         root=control.parentElement;
         while(root && !root.querySelector('video') && ![...root.querySelectorAll('img')].some(img=>img.clientWidth>=140) && !root.matches('[role=dialog],main,body')) root=root.parentElement;
         if(!root || root===document.body || !root.querySelector('video,img')) continue;
+      }
+      if(inChat()){
+        const dialog=icon.closest('[role=dialog],dialog');
+        if(dialog && !root.querySelector('video') && dialog.querySelector('video')) root=dialog;
+        const media=current(root);
+        if(!media?.video) continue;
+        covered.add(media.el);
+        if(lastReel && !lastReel.video) codeFor(root,media.el);
       }
       // Das Lesezeichen selbst bestimmt die Position, unabhängig vom Layout.
       let b=buttons.get(icon);
@@ -185,6 +333,29 @@
       const color=getComputedStyle(icon).color;
       if(b.style.color!==color) b.style.color=color;
       active.add(b);
+    }
+    // Geöffnete DM-Reels ohne Aktionsleiste. Keine Vorschauen im Chat markieren.
+    if(inChat()){
+      for(const dialog of document.querySelectorAll('[role=dialog],dialog[open],[aria-modal=true]')){
+        const m=current(dialog);
+        if(!m?.video || covered.has(m.el)) continue;
+        const r=m.el.getBoundingClientRect();
+        if(r.bottom<0 || r.top>innerHeight) continue;
+        covered.add(m.el);
+        if(lastReel && !lastReel.video) codeFor(dialog,m.el);
+        let b=buttons.get(m.el);
+        if(!b || b.parentElement!==dialog){
+          b=makeButton(dialog,null);
+          buttons.set(m.el,b);
+          Object.assign(b.style,{background:'#111a',color:'white',borderRadius:'50%',zIndex:'100'});
+          if(getComputedStyle(dialog).position==='static') dialog.style.position='relative';
+          dialog.append(b);
+        }
+        const box=b.getBoundingClientRect();
+        b.style.left=parseFloat(b.style.left)+r.left+12-box.left+'px';
+        b.style.top=parseFloat(b.style.top)+r.top+12-box.top+'px';
+        active.add(b);
+      }
     }
     for(const b of document.querySelectorAll('.ig-direct-save')) if(!active.has(b)) b.remove();
   }
