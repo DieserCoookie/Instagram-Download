@@ -1,0 +1,23 @@
+<svg width="800" height="238" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 238">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#593597"/><stop offset=".55" stop-color="#ed6692"/><stop offset="1" stop-color="#ffb572"/></linearGradient>
+<clipPath id="frame"><rect width="800" height="238" rx="16"/></clipPath>
+</defs>
+<g clip-path="url(#frame)">
+<rect width="800" height="238" fill="#0d1117"/>
+<path fill="url(#sky)" d="M0 0h800v156H0z"/>
+<circle cx="486" cy="96" r="52" fill="#ffe2a3"/>
+<path fill="#99477b" d="M0 95L170 46 323 105 376 87 470 123 668 53 800 99V156H0"/>
+<path fill="#552f66" d="M0 46L130 91 175 73 278 123 316 115 452 152 610 94 647 99 800 36V156H0"/>
+<path fill="#241f42" d="M0 78Q140 140 250 137L380 156H0M800 75L673 125 529 156H800"/>
+<g fill="none" stroke="#fafafa" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6">
+<path d="M38 211C-1 185 29 172 38 187 47 172 77 185 38 211Z"/>
+<path d="M123 208a15 15 0 1 1 5-5l3 9Z"/>
+<path d="M178 182h33l-14 30-6-16zM191 196l20-14"/>
+<path d="M759 211v-29h22v29l-11-8Z"/>
+<circle cx="720" cy="197" r="23" stroke="#ff619e" stroke-width="2"/>
+<path d="M720 183v18m-8-8 8 8 8-8M707 202v8h26v-8"/>
+<path stroke="#ff619e" d="M655 197h32l-7-7m7 7-7 7"/>
+</g>
+<text x="642" y="204" text-anchor="end" fill="#ff91bb" font-family="DejaVu Sans,sans-serif" font-size="21" font-weight="bold">Download</text>
+</g></svg>
